@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+import time
 from typing import Protocol
 
 
@@ -31,11 +33,24 @@ class GeminiLLM:
         self.client = genai.Client(api_key=key)
         self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
+        self.retries = int(os.getenv("GEMINI_RETRIES", "3"))
+        self.max_wait = float(os.getenv("GEMINI_MAX_WAIT_SECONDS", "65"))
+
     def generate(self, prompt: str) -> str:
-        try:
-            resp = self.client.models.generate_content(model=self.model, contents=prompt)
-        except Exception as e:
-            if is_quota_error(e):
-                raise QuotaExhausted(str(e)) from e
-            raise LLMError(type(e).__name__) from e
-        return (resp.text or "").strip()
+        for attempt in range(self.retries + 1):
+            try:
+                resp = self.client.models.generate_content(model=self.model, contents=prompt)
+                return (resp.text or "").strip()
+            except Exception as e:
+                if not is_quota_error(e):
+                    raise LLMError(type(e).__name__) from e
+                if attempt >= self.retries:  # still limited: treat as quota exhausted
+                    raise QuotaExhausted(type(e).__name__) from e
+                time.sleep(retry_delay(e, attempt, self.max_wait))
+        raise QuotaExhausted("retries exhausted")
+
+
+def retry_delay(exc: BaseException, attempt: int, cap: float = 65.0) -> float:
+    """Use the server's suggested retry delay if given, else exponential backoff."""
+    m = re.search(r"retry(?:Delay)?\D{0,10}(\d+(?:\.\d+)?)s", str(exc), re.I)
+    return min(cap, float(m.group(1)) + 1 if m else 5.0 * (2 ** attempt))

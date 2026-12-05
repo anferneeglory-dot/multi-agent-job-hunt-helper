@@ -94,3 +94,26 @@ async def test_model_error_gives_null_score_not_crash(make_app):
     doc = to_document(s)
     assert doc["jobs"] and all(j["score"] is None and "model call failed" in j["rationale"] for j in doc["jobs"])
     assert any("model error" in e for e in s["errors"])
+
+
+def test_gemini_retries_rate_limit_then_succeeds(monkeypatch):
+    from types import SimpleNamespace
+    from jobhunt import llm as L
+    monkeypatch.setattr(L.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def gen(model, contents):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED retryDelay: 7s")
+        return SimpleNamespace(text=" ok ")
+
+    g = L.GeminiLLM.__new__(L.GeminiLLM)
+    g.client = SimpleNamespace(models=SimpleNamespace(generate_content=gen))
+    g.model, g.retries, g.max_wait = "m", 3, 65
+    assert g.generate("p") == "ok" and calls["n"] == 3
+    assert L.retry_delay(RuntimeError("retryDelay: 7s"), 0) == 8
+    g.retries, calls["n"] = 0, -10
+    import pytest
+    with pytest.raises(L.QuotaExhausted):
+        g.generate("p")
