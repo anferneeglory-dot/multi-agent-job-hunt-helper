@@ -26,7 +26,7 @@ and every run can be traced in **self-hosted Langfuse**.
 | Orchestration | LangGraph `StateGraph`, conditional routing |
 | Shared state | `{query, jobs, scores, summaries}` (+ run bookkeeping) |
 | Tools | MCP server: `tavily_search`, `skills_profile_lookup` |
-| Model | Google Gemini free API tier (`gemini-2.5-flash` by default) |
+| Model | Google Gemini free API tier (`gemini-3.5-flash-lite` by default) |
 | Tracing | Langfuse, self-hosted with `docker compose` |
 | Output | A local JSON file with a pinned schema |
 

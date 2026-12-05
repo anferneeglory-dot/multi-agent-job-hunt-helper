@@ -7,7 +7,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from .llm import LLM, QuotaExhausted
+from .llm import LLM, LLMError, QuotaExhausted
 from .mcp_tools import ToolClient, ToolError
 from .state import JobState, add_error
 from .tracing import NullTracer
@@ -119,7 +119,13 @@ class Agents:
                 except QuotaExhausted:
                     return {"scores": scores, "halted": "gemini_quota_exhausted",
                             "errors": add_error(state, "scorer: Gemini quota exhausted")}
+                except LLMError as e:
+                    scores[j["id"]] = {"score": None, "rationale": f"model call failed ({e})"}
+                    state = {**state, "errors": add_error(state, f"scorer: model error {e}")}
+                    continue
                 scores[j["id"]] = parse_score(out)
+            if state.get("errors"):
+                return {"scores": scores, "errors": list(state["errors"])}
             return {"scores": scores}
 
     async def summarizer(self, state: JobState) -> dict[str, Any]:
@@ -139,7 +145,13 @@ class Agents:
                 except QuotaExhausted:
                     return {"summaries": sums, "halted": "gemini_quota_exhausted",
                             "errors": add_error(state, "summarizer: Gemini quota exhausted")}
+                except LLMError as e:
+                    sums[j["id"]] = None
+                    state = {**state, "errors": add_error(state, f"summarizer: model error {e}")}
+                    continue
                 sums[j["id"]] = normalize_summary(out)
+            if state.get("errors"):
+                return {"summaries": sums, "errors": list(state["errors"])}
             return {"summaries": sums}
 
 

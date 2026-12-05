@@ -80,3 +80,17 @@ async def test_no_job_pii_in_traces(make_app):
 def test_redact_and_allowlist():
     assert redact("mail a@b.co call +63 917 123 4567 see https://x.y") == "mail [email] call [phone] see [url]"
     assert safe_metadata({"title": "secret", "count": 2}) == {"count": 2}
+
+
+async def test_model_error_gives_null_score_not_crash(make_app):
+    from jobhunt.llm import LLMError
+
+    class BrokenLLM:
+        def generate(self, prompt):
+            raise LLMError("ClientError")
+
+    app, _ = make_app(llm=BrokenLLM())
+    s = await app.ainvoke(initial_state("q"), {"recursion_limit": 10})
+    doc = to_document(s)
+    assert doc["jobs"] and all(j["score"] is None and "model call failed" in j["rationale"] for j in doc["jobs"])
+    assert any("model error" in e for e in s["errors"])

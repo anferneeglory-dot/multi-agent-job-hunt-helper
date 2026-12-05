@@ -5,6 +5,10 @@ import os
 from typing import Protocol
 
 
+class LLMError(RuntimeError):
+    """Any non-quota model failure (bad model name, 5xx, network)."""
+
+
 class QuotaExhausted(RuntimeError):
     """The model's free-tier quota/rate limit ran out."""
 
@@ -25,7 +29,7 @@ class GeminiLLM:
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set (see .env.example)")
         self.client = genai.Client(api_key=key)
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     def generate(self, prompt: str) -> str:
         try:
@@ -33,5 +37,5 @@ class GeminiLLM:
         except Exception as e:
             if is_quota_error(e):
                 raise QuotaExhausted(str(e)) from e
-            raise
+            raise LLMError(type(e).__name__) from e
         return (resp.text or "").strip()
