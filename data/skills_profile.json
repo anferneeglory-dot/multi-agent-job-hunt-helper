@@ -1,0 +1,7 @@
+{
+  "target_roles": ["AI Automation Engineer", "AI Agent Orchestration", "Software Developer", "IT Support"],
+  "skills": ["Python", "LangGraph", "MCP", "LLM prompt engineering", "AI agent orchestration",
+             "Workflow automation", "JavaScript", "Google Apps Script", "Cloudflare Pages",
+             "Salesforce Apex", "SQL", "Git", "QA and testing"],
+  "preferences": {"work_mode": ["remote", "hybrid"]}
+}

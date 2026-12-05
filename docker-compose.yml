@@ -1,0 +1,77 @@
+# Self-hosted Langfuse (v3) for local tracing. $0: everything runs on your machine.
+# Start: docker compose up -d   ->  UI at http://localhost:3000
+# Create a project in the UI, then put its keys in .env (LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY).
+# Change every "changeme" value before exposing this beyond localhost.
+x-langfuse-env: &langfuse-env
+  DATABASE_URL: postgresql://postgres:changeme@postgres:5432/postgres
+  SALT: changeme-salt
+  ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000" # openssl rand -hex 32
+  NEXTAUTH_URL: http://localhost:3000
+  NEXTAUTH_SECRET: changeme-secret
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: changeme
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: changeme
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: changeme-minio
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: changeme-minio
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9090
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+
+services:
+  langfuse-web:
+    image: langfuse/langfuse:3
+    restart: unless-stopped
+    depends_on: [postgres, clickhouse, redis, minio]
+    ports: ["127.0.0.1:3000:3000"]
+    environment: *langfuse-env
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:3
+    restart: unless-stopped
+    depends_on: [postgres, clickhouse, redis, minio]
+    environment: *langfuse-env
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment: {POSTGRES_USER: postgres, POSTGRES_PASSWORD: changeme, POSTGRES_DB: postgres}
+    volumes: [langfuse_postgres:/var/lib/postgresql/data]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    user: "101:101"
+    environment: {CLICKHOUSE_DB: default, CLICKHOUSE_USER: clickhouse, CLICKHOUSE_PASSWORD: changeme}
+    volumes: [langfuse_clickhouse:/var/lib/clickhouse]
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["--requirepass", "changeme"]
+
+  minio:
+    image: minio/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment: {MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: changeme-minio}
+    ports: ["127.0.0.1:9090:9000"]
+    volumes: [langfuse_minio:/data]
+
+volumes:
+  langfuse_postgres:
+  langfuse_clickhouse:
+  langfuse_minio:
