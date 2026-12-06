@@ -80,3 +80,11 @@ def test_normalize_summary():
 def test_normalize_summary_keeps_hyphens():
     assert normalize_summary("A full-time role. Needs multi-agent skills.") == \
         "A full-time role. Needs multi-agent skills."
+
+
+def test_extract_company_multi_dash():
+    from jobhunt.agents import extract_company
+    assert extract_company("AI Engineer - Acme") == "Acme"
+    assert extract_company("Senior Engineer - Acme Corp - Remote") == "Acme Corp"
+    assert extract_company("LangGraph Engineer - Remote - Remote Job Leads") == ""
+    assert extract_company("No dash title") == ""

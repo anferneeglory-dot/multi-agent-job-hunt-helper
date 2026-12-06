@@ -19,8 +19,9 @@ log = logging.getLogger(__name__)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 _URL = re.compile(r"https?://\S+")
-ALLOWED_KEYS = {"node", "jobs", "scored", "summarized", "job_ids", "scores",
-                "halted", "error", "errors", "finder_runs", "route", "count", "ok"}
+ALLOWED_KEYS = {"node", "scored", "summarized", "job_ids", "halted", "error",
+                "finder_runs", "route", "count", "ok"}
+_SCALAR = (int, float, bool, type(None))
 
 
 def redact(data: Any = None, **kwargs: Any) -> Any:
@@ -37,7 +38,16 @@ def redact(data: Any = None, **kwargs: Any) -> Any:
 
 def safe_metadata(meta: dict[str, Any]) -> dict[str, Any]:
     """Drop any key not on the allow-list, then redact what is left."""
-    return redact({k: v for k, v in meta.items() if k in ALLOWED_KEYS})
+    out: dict[str, Any] = {}
+    for k, v in meta.items():
+        if k not in ALLOWED_KEYS:
+            continue
+        if k == "job_ids" and isinstance(v, list) and all(isinstance(x, str) and len(x) <= 16 for x in v):
+            out[k] = v  # opaque hashes only
+        elif isinstance(v, _SCALAR) or (k in ("node", "route", "halted", "error") and isinstance(v, str) and len(v) <= 64):
+            out[k] = v
+        # anything else (dicts, long strings, lists of objects) is dropped
+    return redact(out)
 
 
 class NullTracer:

@@ -31,6 +31,17 @@ async def hello(tracer) -> str:
     return out["msg"]
 
 
+async def invoke_safely(app, state, limit: int = 25) -> dict:
+    """Run the graph; a routing loop that hits the step limit becomes a clean halt."""
+    from langgraph.errors import GraphRecursionError
+    try:
+        return await app.ainvoke(state, {"recursion_limit": limit})
+    except GraphRecursionError:
+        logging.getLogger(__name__).warning("graph hit the %d-step limit; halting", limit)
+        return {**state, "halted": "step_limit_reached",
+                "errors": list(state.get("errors") or []) + ["supervisor: step limit reached"]}
+
+
 async def run(query: str, out: str, mode: str) -> dict:
     from .agents import Agents
     from .graph import build_graph
@@ -43,7 +54,7 @@ async def run(query: str, out: str, mode: str) -> dict:
     agents = Agents(ToolClient(build_server()), GeminiLLM(), tracer)
     try:
         with tracer.span("run", node="run"):
-            state = await build_graph(agents).ainvoke(initial_state(query), {"recursion_limit": 25})
+            state = await invoke_safely(build_graph(agents), initial_state(query))
         return write_output(to_document(state), out, mode)
     finally:
         tracer.flush()

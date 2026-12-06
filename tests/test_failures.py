@@ -117,3 +117,33 @@ def test_gemini_retries_rate_limit_then_succeeds(monkeypatch):
     import pytest
     with pytest.raises(L.QuotaExhausted):
         g.generate("p")
+
+
+async def test_step_limit_becomes_clean_halt():
+    from langgraph.graph import StateGraph, START
+    from jobhunt.__main__ import invoke_safely
+    from jobhunt.state import JobState
+    g = StateGraph(JobState)
+    g.add_node("loop", lambda s: {"finder_runs": s.get("finder_runs", 0) + 1})
+    g.add_edge(START, "loop"); g.add_edge("loop", "loop")
+    s = await invoke_safely(g.compile(), initial_state("q"), limit=5)
+    assert s["halted"] == "step_limit_reached" and to_document(s)["halted"] == "step_limit_reached"
+
+
+def test_allowlist_drops_raw_job_data():
+    leaky = {"job_ids": ["abc123"], "count": 2, "node": "scorer",
+             "scored": [{"title": "Secret Corp role", "rationale": "x"}],
+             "error": "y" * 500, "jobs": [{"title": "Secret"}], "scores": {"a": {"rationale": "Secret"}}}
+    out = safe_metadata(leaky)
+    assert out == {"job_ids": ["abc123"], "count": 2, "node": "scorer"}
+    assert "Secret" not in json.dumps(out)
+
+
+def test_failed_write_leaves_no_temp_file(tmp_path):
+    import pytest
+    from jobhunt.output import write_output
+    bad = {"schema_version": 1, "generated_at": "t", "query": "q", "halted": None, "errors": [],
+           "jobs": [], "unserializable": object()}
+    with pytest.raises(TypeError):
+        write_output(bad, tmp_path / "r.json")
+    assert list(tmp_path.iterdir()) == []

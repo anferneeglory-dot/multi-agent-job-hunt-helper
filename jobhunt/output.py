@@ -7,6 +7,7 @@ Write modes:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
@@ -84,7 +85,12 @@ def write_output(doc: dict[str, Any], path: str | Path, mode: str = "overwrite")
     validate(doc)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
     return doc

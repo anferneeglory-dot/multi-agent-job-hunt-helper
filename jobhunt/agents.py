@@ -1,6 +1,7 @@
 """Finder, Scorer and Summarizer nodes."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -39,6 +40,16 @@ def dedupe(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen_titles.add(t) if t else None
         out.append(r)
     return out
+
+
+_NOISE = {"remote", "hybrid", "onsite", "on-site", "full-time", "part-time", "contract", "linkedin", "indeed"}
+
+
+def extract_company(title: str) -> str:
+    """'Role - Company', 'Company - Role - Remote' etc.: first non-noise segment after the first."""
+    parts = [p.strip() for p in (title or "").split(" - ") if p.strip()]
+    rest = [p for p in parts[1:] if p.lower() not in _NOISE and "job" not in p.lower()]
+    return rest[0] if rest else ""
 
 
 def is_garbled(text: str) -> bool:
@@ -87,7 +98,7 @@ class Agents:
             jobs = []
             for r in dedupe([x for x in raw if isinstance(x, dict)]):
                 title = str(r.get("title", "")).strip()
-                company = title.split(" - ")[-1].strip() if " - " in title else ""
+                company = extract_company(title)
                 jobs.append({"id": job_id(r.get("url", ""), title), "title": title,
                              "company": company, "url": str(r.get("url", "")),
                              "text": str(r.get("content", ""))[:MAX_TEXT]})
@@ -115,7 +126,7 @@ class Agents:
                     f"Candidate profile: {json.dumps(profile)}\n"
                     f"Job title: {j['title']}\nJob text: {j['text']}")
                 try:
-                    out = self.llm.generate(prompt)
+                    out = await asyncio.to_thread(self.llm.generate, prompt)
                 except QuotaExhausted:
                     return {"scores": scores, "halted": "gemini_quota_exhausted",
                             "errors": add_error(state, "scorer: Gemini quota exhausted")}
@@ -141,7 +152,7 @@ class Agents:
                           "(role, key requirements, why it may fit). No lists, no markdown.\n"
                           f"Title: {j['title']}\nText: {j['text']}")
                 try:
-                    out = self.llm.generate(prompt)
+                    out = await asyncio.to_thread(self.llm.generate, prompt)
                 except QuotaExhausted:
                     return {"summaries": sums, "halted": "gemini_quota_exhausted",
                             "errors": add_error(state, "summarizer: Gemini quota exhausted")}
