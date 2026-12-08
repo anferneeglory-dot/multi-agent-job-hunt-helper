@@ -50,6 +50,12 @@ A real run traced locally: Finder → Scorer → Summarizer, with each tool call
 
 ![Langfuse trace of one run](docs/langfuse-trace.png)
 
+## Daily search across job sites
+
+`python -m jobhunt.boards` reads free public feeds (Remotive, Remote OK, Jobicy, Himalayas and
+We Work Remotely), keeps titles that fit and are open to `CANDIDATE_COUNTRY`, scores them and writes
+`shortlist.json`. Already-scored jobs are remembered in `seen_jobs.json`. It does not apply to anything.
+
 ## Routing rules
 
 | State | Next |

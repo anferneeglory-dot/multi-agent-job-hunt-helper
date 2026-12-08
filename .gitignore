@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 results*.json
 *.tmp
+shortlist.json
+seen_jobs.json

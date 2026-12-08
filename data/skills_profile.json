@@ -1,7 +1,9 @@
 {
   "target_roles": ["AI Automation Engineer", "AI Agent Orchestration", "Software Developer", "IT Support"],
   "skills": ["Python", "LangGraph", "MCP", "LLM prompt engineering", "AI agent orchestration",
-             "Workflow automation", "JavaScript", "Google Apps Script", "Cloudflare Pages",
-             "Salesforce Apex", "SQL", "Git", "QA and testing"],
+             "Workflow automation", "FastAPI", "React", "JavaScript", "REST API design", "Google Apps Script",
+             "Cloudflare Pages", "Salesforce Apex", "SQL", "Docker", "CI/CD", "Git", "QA and testing",
+             "IT service management", "ServiceNow", "Technical support", "Customer service", "Team leadership"],
+  "experience": "IT coordination and technical support since 2021; AI agent and automation portfolio projects built with AI agents.",
   "preferences": {"work_mode": ["remote", "hybrid"]}
 }
