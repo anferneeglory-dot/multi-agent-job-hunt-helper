@@ -42,8 +42,13 @@ python -m jobhunt --hello   # M1: one hello-world graph run (traced if Langfuse 
 python -m jobhunt "remote AI automation engineer" --out results.json
 ```
 
-Optional tracing: `docker compose up -d`, open http://localhost:3000, create a project,
-and put its keys in `.env`. If Langfuse is down, runs still complete without traces.
+Optional tracing: set the Langfuse variables in `.env` (random passwords, your own `pk-lf-`/`sk-lf-`
+keys and a local admin), then `docker compose up -d` and open http://localhost:3000. The admin,
+project and keys are created on first start. If Langfuse is down, runs still complete without traces.
+
+A real run traced locally: Finder → Scorer → Summarizer, with each tool call nested.
+
+![Langfuse trace of one run](docs/langfuse-trace.png)
 
 ## Routing rules
 
