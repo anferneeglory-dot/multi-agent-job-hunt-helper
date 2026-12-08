@@ -88,3 +88,33 @@ def test_extract_company_multi_dash():
     assert extract_company("Senior Engineer - Acme Corp - Remote") == "Acme Corp"
     assert extract_company("LangGraph Engineer - Remote - Remote Job Leads") == ""
     assert extract_company("No dash title") == ""
+
+
+REAL = [
+    "AI Agent Orchestration Engineer/Remote - Apetan Consulting | BeBee",
+    "AI Agent Orchestration Engineer 100 - Remote, WorkfromHome - Posted by Apetan Consulting - 3631369 | TechFetch.com",
+    "AI Agent Orchestration Engineer/Remote - Apetan Consulting - Remote | Dice.com",
+    "AI Engineer - Agent Orchestration at LTM: 100% Remote (Irving, TX)",
+    "AI Engineer (Agent Orchestration) - Irving, TX / REMOTE at LTM · Irving, TX | LinkedIn Jobs",
+]
+
+
+def test_extract_company_from_real_job_board_titles():
+    from jobhunt.agents import extract_company
+    assert [extract_company(t) for t in REAL] == ["Apetan Consulting"] * 3 + ["LTM"] * 2
+    assert extract_company("AI Engineer - Remote, WorkfromHome") == ""
+    assert extract_company("AI Engineer - Austin, TX | Dice.com") == ""
+    assert extract_company("AI Engineer (Remote) - Jobs in Bergen - Norway") == ""
+    assert extract_company("AI Engineer - India") == ""
+
+
+def test_dedupe_same_job_across_sites():
+    raw = [{"title": t, "url": f"https://site{i}.com/job"} for i, t in enumerate(REAL)]
+    assert [r["title"] for r in dedupe(raw)] == [REAL[0], REAL[3]]
+
+
+def test_dedupe_keeps_distinct_jobs():
+    titles = ["AI Engineer - Acme", "Senior AI Engineer - Acme", "AI Engineer - Globex",
+              "Engineer, ML - Acme", "AI Engineer", "AI Engineer | Dice.com"]
+    raw = [{"title": t, "url": f"https://site{i}.com/job"} for i, t in enumerate(titles)]
+    assert len(dedupe(raw)) == len(titles)

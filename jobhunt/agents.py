@@ -30,26 +30,64 @@ def job_id(url: str, title: str) -> str:
     return hashlib.sha1((norm_url(url) or norm_title(title)).encode()).hexdigest()[:12]
 
 
-def dedupe(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen_urls, seen_titles, out = set(), set(), []
-    for r in raw:
-        u, t = norm_url(r.get("url", "")), norm_title(r.get("title", ""))
-        if (u and u in seen_urls) or (t and t in seen_titles):
-            continue
-        seen_urls.add(u) if u else None
-        seen_titles.add(t) if t else None
-        out.append(r)
-    return out
+_BOARD = re.compile(r"\s*\|\s*(?:[\w-]+\.(?:com|io|net|org)|bebee|dice|indeed|glassdoor|flexjobs|"
+                    r"ziprecruiter|linkedin(?: jobs)?)\s*$", re.I)
+_STATES = ("AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|"
+           "NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC")
+_CITY = re.compile(rf"\b[A-Z][a-z]+(?: [A-Z][a-z]+)?, (?:{_STATES})\b")
+_PLACE = re.compile(r"\b(?:100\s*%|100(?!\w)|remote|hybrid|on-?site|work\s*from\s*home|full[- ]time|"
+                    r"part[- ]time|contract)", re.I)
+_END = re.compile(r"\s+[-–—]\s+|[:(|,/·•�]")
+_NOISE = {"linkedin", "indeed", "norway", "india", "philippines", "united states", "usa", "us", "uk",
+          "united kingdom", "canada", "australia", "germany", "singapore", "europe", "emea", "apac", "worldwide"}
 
 
-_NOISE = {"remote", "hybrid", "onsite", "on-site", "full-time", "part-time", "contract", "linkedin", "indeed"}
+def _is_company(segment: str) -> bool:
+    rest = _PLACE.sub("", _CITY.sub("", segment))
+    low = segment.lower()
+    return (bool(re.search(r"[A-Za-z]", rest)) and rest.strip(" ,/()") == segment.strip(" ,/()")
+            and low not in _NOISE and "job" not in low)
 
 
 def extract_company(title: str) -> str:
-    """'Role - Company', 'Company - Role - Remote' etc.: first non-noise segment after the first."""
-    parts = [p.strip() for p in (title or "").split(" - ") if p.strip()]
-    rest = [p for p in parts[1:] if p.lower() not in _NOISE and "job" not in p.lower()]
-    return rest[0] if rest else ""
+    """'Posted by X', then 'Role at X', then the first segment after ' - ' that is not a place."""
+    text = _BOARD.sub("", title or "")
+    for pattern in (r"\b[Pp]osted by\s+(.+)", r"\s(?:at|@)\s+(?!scale\b)([A-Z0-9].*)"):
+        m = re.search(pattern, text)
+        if m:
+            return _END.split(m.group(1))[0].strip()
+    for part in text.split(" - ")[1:]:
+        part = part.split(" | ")[0].strip()
+        if part.lower().startswith("jobs in "):  # what follows is a place
+            break
+        if part and _is_company(part):
+            return part
+    return ""
+
+
+def job_key(title: str) -> str:
+    """Role + company, so one job reposted on several sites matches. Empty if no company is known."""
+    company = extract_company(title)
+    if not company:
+        return ""
+    role = _BOARD.sub("", title).split(company)[0]
+    role = re.sub(r"(?:\bposted by|\bat|@)\s*$", "", role.strip(" -|"), flags=re.I)
+    role = norm_title(_PLACE.sub(" ", _CITY.sub(" ", role)))
+    return f"{role}@{norm_title(company)}" if role else ""
+
+
+def dedupe(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen_urls, seen_titles, seen_jobs, out = set(), set(), set(), []
+    for r in raw:
+        title = str(r.get("title", ""))
+        u, t, k = norm_url(r.get("url", "")), norm_title(title), job_key(title)
+        if (u and u in seen_urls) or (t and t in seen_titles) or (k and k in seen_jobs):
+            continue
+        seen_urls.add(u)
+        seen_titles.add(t)
+        seen_jobs.add(k)
+        out.append(r)
+    return out
 
 
 def is_garbled(text: str) -> bool:
@@ -90,13 +128,13 @@ class Agents:
         with self.tracer.span("finder", node="finder", finder_runs=runs):
             try:
                 raw = await self.tools.call("tavily_search",
-                                            {"query": state["query"], "max_results": self.max_results})
+                                            {"query": state["query"], "max_results": self.max_results * 2})
             except ToolError as e:
                 return {"finder_runs": runs, "jobs": [], "errors": add_error(state, f"finder: {e}")}
             if not isinstance(raw, list):
                 raw = []
             jobs = []
-            for r in dedupe([x for x in raw if isinstance(x, dict)]):
+            for r in dedupe([x for x in raw if isinstance(x, dict)])[:self.max_results]:
                 title = str(r.get("title", "")).strip()
                 company = extract_company(title)
                 jobs.append({"id": job_id(r.get("url", ""), title), "title": title,
