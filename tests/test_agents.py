@@ -62,13 +62,26 @@ async def test_garbled_job_scores_null_with_reason(make_app):
     assert v["score"] is None and "garbled" in v["rationale"] and llm.calls == 0
 
 
+def _reply(have, needs=5, **over):
+    import json
+    body = {"skills": [{"need": f"s{i}", "have": "Python" if i < have else None} for i in range(needs)],
+            "role_fit": "exact", "seniority": "mid", "work_mode": "remote", "rationale": "ok"}
+    return json.dumps({**body, **over})
+
+
 def test_parse_score_rejects_bad_model_output():
-    assert parse_score("not json")["score"] is None
-    assert parse_score('{"score": 150, "rationale": "x"}')["score"] is None
-    assert parse_score('{"score": true, "rationale": "x"}')["score"] is None
-    assert parse_score('{"score": "80", "rationale": "x"}')["score"] is None
-    ok = parse_score('```json\n{"score": 75.0, "rationale": ""}\n```')
-    assert ok["score"] == 75 and ok["rationale"].strip()
+    for bad in ("not json", '{"score": 95}', _reply(1, role_fit="great"), _reply(1, skills="Python")):
+        assert parse_score(bad, {"python"})["score"] is None
+
+
+def test_score_separates_strong_and_weak_matches():
+    scores = [parse_score(_reply(n), {"python"})["score"] for n in (5, 3, 1)]
+    assert scores == [96, 74, 52]
+    assert parse_score(_reply(5, seniority="senior"), {"python"})["score"] == 89
+    assert parse_score(_reply(1, needs=1), {"python"})["score"] == 52   # thin posting, no full marks
+    assert parse_score(_reply(5), {"java"})["score"] == 41              # claimed skill not in profile
+    closed = parse_score(_reply(5, country_allowed="no"), {"python"})
+    assert closed["score"] == 40 and "not open" in closed["rationale"]
 
 
 def test_normalize_summary():

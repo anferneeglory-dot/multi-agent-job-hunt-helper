@@ -35,7 +35,7 @@ async def test_full_run_document_is_valid(make_app):
     app, _ = make_app()
     s = await app.ainvoke(initial_state("q"), {"recursion_limit": 10})
     doc = to_document(s)
-    assert len(doc["jobs"]) == 2 and all(j["score"] == 82 and j["summary"] for j in doc["jobs"])
+    assert len(doc["jobs"]) == 2 and all(j["score"] is not None and j["summary"] for j in doc["jobs"])
 
 
 def test_overwrite_replaces_file(tmp_path):

@@ -23,7 +23,10 @@ class FakeLLM:
 
     def __init__(self, quota_after=None, score_reply=None, summary_reply=None):
         self.calls, self.quota_after = 0, quota_after
-        self.score_reply = score_reply or '{"score": 82, "rationale": "Strong Python and agent match."}'
+        self.score_reply = score_reply or (
+            '{"skills": [{"need": "Python", "have": "Python"}, {"need": "LangGraph", "have": "LangGraph"}], '
+            '"role_fit": "exact", "seniority": "mid", "work_mode": "remote", '
+            '"rationale": "Strong Python and agent match."}')
         self.summary_reply = summary_reply or "This role builds agent workflows. It fits the candidate well."
         self.prompts = []
 

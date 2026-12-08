@@ -39,11 +39,15 @@ class GeminiLLM:
     def generate(self, prompt: str) -> str:
         for attempt in range(self.retries + 1):
             try:
-                resp = self.client.models.generate_content(model=self.model, contents=prompt)
+                resp = self.client.models.generate_content(model=self.model, contents=prompt,
+                                                           config={"temperature": 0})
                 return (resp.text or "").strip()
             except Exception as e:
                 if not is_quota_error(e):
-                    raise LLMError(type(e).__name__) from e
+                    if type(e).__name__ != "ServerError" or attempt >= self.retries:
+                        raise LLMError(type(e).__name__) from e
+                    time.sleep(retry_delay(e, attempt, self.max_wait))  # temporary 5xx
+                    continue
                 if attempt >= self.retries:  # still limited: treat as quota exhausted
                     raise QuotaExhausted(type(e).__name__) from e
                 time.sleep(retry_delay(e, attempt, self.max_wait))

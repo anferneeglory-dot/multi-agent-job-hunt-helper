@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -158,11 +159,7 @@ class Agents:
                     scores[j["id"]] = {"score": None,
                                        "rationale": "job text is missing or garbled; cannot score"}
                     continue
-                prompt = (
-                    "You score how well a job matches a candidate. Reply with JSON only: "
-                    '{"score": <integer 0-100>, "rationale": "<one or two sentences>"}.\n'
-                    f"Candidate profile: {json.dumps(profile)}\n"
-                    f"Job title: {j['title']}\nJob text: {j['text']}")
+                prompt = score_prompt(profile, j)
                 try:
                     out = await asyncio.to_thread(self.llm.generate, prompt)
                 except QuotaExhausted:
@@ -172,7 +169,7 @@ class Agents:
                     scores[j["id"]] = {"score": None, "rationale": f"model call failed ({e})"}
                     state = {**state, "errors": add_error(state, f"scorer: model error {e}")}
                     continue
-                scores[j["id"]] = parse_score(out)
+                scores[j["id"]] = parse_score(out, profile_skills(profile))
             if state.get("errors"):
                 return {"scores": scores, "errors": list(state["errors"])}
             return {"scores": scores}
@@ -204,16 +201,66 @@ class Agents:
             return {"summaries": sums}
 
 
-def parse_score(text: str) -> dict[str, Any]:
+# The model only reports facts about the posting; the points are added up here.
+ROLE_POINTS = {"exact": 20, "related": 12, "unrelated": 0}
+LEVEL_POINTS = {"junior": 15, "mid": 11, "unstated": 9, "senior": 4}
+MODE_POINTS = {"remote": 10, "hybrid": 7, "unstated": 5, "onsite": 0}
+SKILL_POINTS = 55
+MIN_SKILLS = 5          # a posting that names fewer skills cannot earn full skill points
+COUNTRY_CAP = 40        # highest score for a job closed to the candidate's country
+
+
+def score_prompt(profile: Any, job: dict[str, Any]) -> str:
+    country = os.getenv("CANDIDATE_COUNTRY", "").strip()
+    where = (f"The candidate lives in {country}. " if country else "The candidate's country is unknown. ")
+    return (
+        "You score how well a job matches a candidate. Do not give a number: report facts from the "
+        "posting as JSON only:\n"
+        '{"skills": [{"need": "<skill, tool or experience the posting asks for>", '
+        '"have": "<the profile skill that really covers it, copied exactly, or null>"}], '
+        '"role_fit": "exact|related|unrelated", "seniority": "junior|mid|senior|unstated", '
+        '"work_mode": "remote|hybrid|onsite|unstated", "country_allowed": "yes|no|unstated", '
+        '"rationale": "<one sentence on the biggest strength and the biggest gap>"}\n'
+        "List every distinct requirement, including ones the candidate lacks. Be strict: a related "
+        "but different tool does not cover a need. senior means senior, lead, staff, principal or "
+        "5+ years. country_allowed is no only if the posting limits applicants to other places. "
+        f"{where}\n"
+        f"Candidate profile: {json.dumps(profile)}\n"
+        f"Job title: {job['title']}\nJob text: {job['text']}")
+
+
+def profile_skills(profile: Any) -> set[str]:
+    if isinstance(profile, str):
+        profile = extract_json(profile)
+    skills = profile.get("skills") if isinstance(profile, dict) else None
+    return {norm_title(str(x)) for x in skills or []}
+
+
+def parse_score(text: str, known: set[str]) -> dict[str, Any]:
     obj = extract_json(text)
     if obj is None:
         return {"score": None, "rationale": "model returned no valid JSON"}
-    s, why = obj.get("score"), str(obj.get("rationale") or "").strip()
-    if isinstance(s, float) and s.is_integer():
-        s = int(s)
-    if not isinstance(s, int) or isinstance(s, bool) or not 0 <= s <= 100:
-        return {"score": None, "rationale": "model returned an invalid score"}
-    return {"score": s, "rationale": why or "no rationale given by model"}
+    skills = obj.get("skills")
+    role, level, mode = (str(obj.get(k, "")).lower() for k in ("role_fit", "seniority", "work_mode"))
+    if (not isinstance(skills, list) or not all(isinstance(x, dict) and x.get("need") for x in skills)
+            or role not in ROLE_POINTS or level not in LEVEL_POINTS or mode not in MODE_POINTS):
+        return {"score": None, "rationale": "model returned an invalid assessment"}
+    needs: dict[str, bool] = {}
+    for x in skills:  # a match counts only if it names a skill that is in the profile
+        need = str(x["need"]).strip()
+        needs[need] = needs.get(need, False) or norm_title(str(x.get("have") or "")) in known
+    met = sum(needs.values())
+    score = (round(SKILL_POINTS * met / max(len(needs), MIN_SKILLS))
+             + ROLE_POINTS[role] + LEVEL_POINTS[level] + MODE_POINTS[mode])
+    facts = [f"skills {met} of {len(needs)}", f"role {role}", f"level {level}", f"work {mode}"]
+    missing = [n for n, ok in needs.items() if not ok]
+    if missing:
+        facts.append("missing: " + ", ".join(missing[:4]))
+    if str(obj.get("country_allowed", "")).lower() == "no":
+        score = min(score, COUNTRY_CAP)
+        facts.append("not open to your country")
+    why = str(obj.get("rationale") or "").strip()
+    return {"score": score, "rationale": f"{why} [{'; '.join(facts)}]".strip()}
 
 
 def normalize_summary(text: str) -> str | None:

@@ -102,7 +102,7 @@ def test_gemini_retries_rate_limit_then_succeeds(monkeypatch):
     monkeypatch.setattr(L.time, "sleep", lambda s: None)
     calls = {"n": 0}
 
-    def gen(model, contents):
+    def gen(model, contents, config=None):
         calls["n"] += 1
         if calls["n"] < 3:
             raise RuntimeError("429 RESOURCE_EXHAUSTED retryDelay: 7s")
@@ -147,3 +147,25 @@ def test_failed_write_leaves_no_temp_file(tmp_path):
     with pytest.raises(TypeError):
         write_output(bad, tmp_path / "r.json")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_gemini_retries_temporary_server_error(monkeypatch):
+    from types import SimpleNamespace
+    from jobhunt import llm as L
+    monkeypatch.setattr(L.time, "sleep", lambda s: None)
+
+    class ServerError(Exception):
+        pass
+
+    replies = [ServerError("503"), SimpleNamespace(text="ok")]
+
+    def gen(model, contents, config=None):
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    g = L.GeminiLLM.__new__(L.GeminiLLM)
+    g.client = SimpleNamespace(models=SimpleNamespace(generate_content=gen))
+    g.model, g.retries, g.max_wait = "m", 3, 65.0
+    assert g.generate("p") == "ok"

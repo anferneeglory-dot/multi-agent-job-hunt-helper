@@ -64,6 +64,7 @@ def to_document(state: JobState) -> dict[str, Any]:
         jobs.append({"id": j["id"], "title": j.get("title", ""), "company": j.get("company", ""),
                      "url": j.get("url", ""), "score": sc["score"], "rationale": sc["rationale"],
                      "summary": sums.get(j["id"])})
+    jobs.sort(key=lambda j: -1 if j["score"] is None else j["score"], reverse=True)  # best first
     doc = {"schema_version": SCHEMA_VERSION,
            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "query": state.get("query", ""), "halted": state.get("halted"),

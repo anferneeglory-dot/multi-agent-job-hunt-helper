@@ -66,6 +66,9 @@ A real run traced locally: Finder → Scorer → Summarizer, with each tool call
 Each job: `id, title, company, url, score, rationale, summary`.
 - `score` is an integer 0–100, or `null` when the job can't be scored (garbled text,
   skills profile unavailable, bad model output). `rationale` is never empty and holds the reason.
+- Scoring: the model reports facts about each posting and code adds up the points: skills 55,
+  role 20, level 15, work mode 10. A skill counts only if it is in the profile. Jobs closed to
+  `CANDIDATE_COUNTRY` are capped at 40. Results are listed best first.
 - `summary` is 2–3 sentences, or `null` for unscored jobs.
 - `--mode overwrite` (default) replaces the file. `--mode append` merges by job id: a job
   found again replaces its old entry. Writes are atomic.
